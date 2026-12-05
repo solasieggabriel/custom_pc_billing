@@ -169,7 +169,10 @@
           document.getElementById('loginErr').textContent = 'Incorrect PIN';
         }
       } catch {
-        document.getElementById('loginErr').textContent = 'Cannot reach PC server. Check URL & Wi-Fi.';
+        const isMixed = location.protocol === 'https:' && apiBase.startsWith('http://') && !apiBase.includes('localhost') && !apiBase.includes('127.0.0.1');
+        document.getElementById('loginErr').textContent = isMixed
+          ? 'Browser blocked HTTPS → HTTP LAN request. Use http://localhost:3000 on this PC, open ' + apiBase + '/admin directly on your phone, or use an HTTPS tunnel URL.'
+          : 'Cannot reach PC server. Make sure start-all.bat is running and URL/Wi-Fi is correct.';
       }
     }
 
@@ -296,3 +299,4 @@
   </script>
 </body>
 </html>
+

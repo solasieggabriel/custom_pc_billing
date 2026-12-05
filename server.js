@@ -33,7 +33,7 @@ const DEFAULT_STORE = {
     status: 'locked',           // 'active' | 'locked' | 'owner'
     lastTickAt: null,
     lockedAt: Date.now(),
-    shutdownMinutes: 10
+    shutdownMinutes: 2
   },
   vouchers: [], // { code, minutes, createdAt, usedAt, usedBy }
   logs: [],     // { time, type, message }
@@ -145,7 +145,7 @@ function getShutdownRemainingSeconds() {
   ensureDailyFreeReset();
   const acc = store.account;
   if (store.activeProfile === 'owner' || acc.status === 'owner') return null;
-  if (acc.status !== 'locked' || getTotalAvailableSeconds() > 0) return null;
+  if (acc.status !== 'locked') return null;
   if (!acc.lockedAt) return acc.shutdownMinutes * 60;
   const elapsed = Math.floor((Date.now() - acc.lockedAt) / 1000);
   return Math.max(0, acc.shutdownMinutes * 60 - elapsed);
@@ -242,6 +242,7 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-admin-pin');
+  res.setHeader('Access-Control-Allow-Private-Network', 'true');
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
     return res.end();

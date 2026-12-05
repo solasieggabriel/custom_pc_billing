@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$ServerUrl = "http://localhost:3000",
     [switch]$DryRunShutdown
 )
@@ -319,23 +319,25 @@ $timer.Add_Tick({
 
         if ($totalSec -gt 0) {
             $resumeBtn.Visibility = "Visible"
-            $shutdownBanner.Visibility = "Collapsed"
         } else {
             $resumeBtn.Visibility = "Collapsed"
-            if ($null -ne $st.shutdownRemainingSeconds) {
-                $sdSec = [int]$st.shutdownRemainingSeconds
-                $shutdownBanner.Visibility = "Visible"
-                $shutdownBanner.Text = "No time left — PC will shut down in $(Format-TimeSpanSec $sdSec)"
+        }
 
-                if ($sdSec -le 0 -and -not $script:ShutdownTriggered) {
-                    $script:ShutdownTriggered = $true
-                    if ($DryRunShutdown) {
-                        $shutdownBanner.Text = "[DRY RUN] Shutdown would trigger now."
-                    } else {
-                        Start-Process "shutdown.exe" -ArgumentList "/s /t 0 /f" -NoNewWindow
-                    }
+        if ($null -ne $st.shutdownRemainingSeconds) {
+            $sdSec = [int]$st.shutdownRemainingSeconds
+            $shutdownBanner.Visibility = "Visible"
+            $shutdownBanner.Text = "Idle lock — PC will shut down in $(Format-TimeSpanSec $sdSec)"
+
+            if ($sdSec -le 0 -and -not $script:ShutdownTriggered) {
+                $script:ShutdownTriggered = $true
+                if ($DryRunShutdown) {
+                    $shutdownBanner.Text = "[DRY RUN] Shutdown would trigger now."
+                } else {
+                    Start-Process "shutdown.exe" -ArgumentList "/s /t 0 /f" -NoNewWindow
                 }
             }
+        } else {
+            $shutdownBanner.Visibility = "Collapsed"
         }
     }
 })
