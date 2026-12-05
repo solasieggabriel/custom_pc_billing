@@ -8,9 +8,11 @@ const PORT = process.env.PORT || 3000;
 const DATA_DIR = path.join(__dirname, 'data');
 const STORE_PATH = path.join(DATA_DIR, 'store.json');
 const QR_PATH = path.join(DATA_DIR, 'payment-qr.png');
+const RECEIPTS_DIR = path.join(DATA_DIR, 'receipts');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+if (!fs.existsSync(RECEIPTS_DIR)) fs.mkdirSync(RECEIPTS_DIR, { recursive: true });
 
 function getLocalDateStr() {
   const d = new Date();
@@ -36,6 +38,7 @@ const DEFAULT_STORE = {
     shutdownMinutes: 2
   },
   vouchers: [], // { code, minutes, createdAt, usedAt, usedBy }
+  paymentRequests: [], // { id, minutes, amount, referenceNo, hasReceipt, status: 'pending'|'approved'|'rejected', createdAt, resolvedAt }
   logs: [],     // { time, type, message }
   settings: {
     dailyFreeMinutes: 30,
@@ -266,6 +269,58 @@ const server = http.createServer(async (req, res) => {
       return fs.createReadStream(QR_PATH).pipe(res);
     }
 
+    if (req.method === 'GET' && pathname.startsWith('/api/receipts/')) {
+      const id = path.basename(pathname);
+      const rPath = path.join(RECEIPTS_DIR, `${id}.png`);
+      if (!fs.existsSync(rPath)) {
+        res.writeHead(404);
+        return res.end('Receipt not found');
+      }
+      res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
+      return fs.createReadStream(rPath).pipe(res);
+    }
+
+    if (req.method === 'GET' && pathname === '/api/payment-requests/latest') {
+      const latest = (store.paymentRequests || [])[0] || null;
+      return sendJson(res, 200, { latest });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/payment-requests') {
+      const { minutes, referenceNo, receiptDataUrl } = await parseBody(req);
+      const mins = Math.round(Number(minutes));
+      if (!Number.isFinite(mins) || mins <= 0) {
+        return sendJson(res, 400, { error: 'Please select valid time.' });
+      }
+      const ref = String(referenceNo || '').trim();
+      const hasReceipt = Boolean(receiptDataUrl && receiptDataUrl.startsWith('data:image/'));
+      if (!ref && !hasReceipt) {
+        return sendJson(res, 400, { error: 'Please upload a receipt screenshot or enter a reference number.' });
+      }
+      const id = `REQ-${Date.now()}-${crypto.randomInt(100, 999)}`;
+      if (hasReceipt) {
+        const base64 = receiptDataUrl.split(',')[1];
+        fs.writeFileSync(path.join(RECEIPTS_DIR, `${id}.png`), Buffer.from(base64, 'base64'));
+      }
+      const rate = Number(store.settings.ratePerHour) || 14;
+      const amount = Math.round((mins / 60) * rate * 100) / 100;
+      const item = {
+        id,
+        minutes: mins,
+        amount,
+        referenceNo: ref,
+        hasReceipt,
+        status: 'pending',
+        createdAt: new Date().toISOString(),
+        resolvedAt: null
+      };
+      if (!Array.isArray(store.paymentRequests)) store.paymentRequests = [];
+      store.paymentRequests.unshift(item);
+      if (store.paymentRequests.length > 50) store.paymentRequests.length = 50;
+      addLog('payment', `Brother submitted receipt for ${mins} mins (${store.settings.currency} ${amount})${ref ? ' Ref: ' + ref : ''}.`);
+      saveStore();
+      return sendJson(res, 200, { ok: true, request: item });
+    }
+
     if (req.method === 'POST' && pathname === '/api/redeem') {
       const { code } = await parseBody(req);
       const clean = String(code || '').trim().toUpperCase();
@@ -351,10 +406,40 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, {
           status: getPublicStatus(),
           vouchers: store.vouchers.slice(0, 50),
+          paymentRequests: (store.paymentRequests || []).slice(0, 30),
           logs: store.logs.slice(0, 50),
           lanIps: getLanIps(),
           port: PORT
         });
+      }
+
+      if (req.method === 'POST' && pathname === '/api/admin/payment-requests/approve') {
+        const { id } = await parseBody(req);
+        const item = (store.paymentRequests || []).find((r) => r.id === id && r.status === 'pending');
+        if (!item) return sendJson(res, 404, { error: 'Pending request not found.' });
+        item.status = 'approved';
+        item.resolvedAt = new Date().toISOString();
+        store.account.balanceSeconds += item.minutes * 60;
+        if (store.activeProfile !== 'owner') {
+          store.activeProfile = 'brother';
+          store.account.status = 'active';
+          store.account.lastTickAt = Date.now();
+          store.account.lockedAt = null;
+        }
+        addLog('admin', `Approved payment ${item.id} (+${item.minutes} mins paid time).`);
+        saveStore();
+        return sendJson(res, 200, { ok: true, status: getPublicStatus() });
+      }
+
+      if (req.method === 'POST' && pathname === '/api/admin/payment-requests/reject') {
+        const { id } = await parseBody(req);
+        const item = (store.paymentRequests || []).find((r) => r.id === id && r.status === 'pending');
+        if (!item) return sendJson(res, 404, { error: 'Pending request not found.' });
+        item.status = 'rejected';
+        item.resolvedAt = new Date().toISOString();
+        addLog('admin', `Rejected payment ${item.id}.`);
+        saveStore();
+        return sendJson(res, 200, { ok: true });
       }
 
       if (req.method === 'POST' && pathname === '/api/admin/owner-mode') {

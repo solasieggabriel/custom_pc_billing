@@ -79,6 +79,23 @@
     </div>
     <div id="msg" class="msg"></div>
 
+    <div style="margin-top:16px;padding-top:14px;border-top:1px solid #334155;text-align:left;">
+      <div style="font-size:13px;font-weight:700;color:#38bdf8;margin-bottom:8px;">Paid via QR? Send Receipt for Approval</div>
+      <div class="row" style="margin-top:0;">
+        <select id="reqMins" style="flex:1;padding:10px;border-radius:10px;border:1px solid #334155;background:#0f172a;color:#f8fafc;font-size:14px;">
+          <option value="30">30 mins (₱7)</option>
+          <option value="60" selected>1 hour (₱14)</option>
+          <option value="120">2 hours (₱28)</option>
+          <option value="180">3 hours (₱42)</option>
+          <option value="300">5 hours (₱70)</option>
+        </select>
+        <input id="reqRef" placeholder="Ref # (optional)" />
+      </div>
+      <input id="reqFile" type="file" accept="image/*" style="width:100%;margin-top:8px;padding:8px;font-size:13px;" />
+      <button class="btn-primary" style="width:100%;margin-top:8px;" onclick="submitReceipt()">Submit Payment Receipt</button>
+      <div id="reqStatus" class="msg" style="text-align:center;"></div>
+    </div>
+
     <button id="pauseBtn" class="btn-amber" style="display:none;" onclick="pauseSession()">Pause &amp; Lock (Save Remaining Time)</button>
     <button id="resumeBtn" class="btn-green" style="display:none;" onclick="resumeSession()">Start / Resume Session</button>
 
@@ -185,8 +202,63 @@
       refresh();
     }
 
+    function submitReceipt() {
+      const minutes = Number(document.getElementById('reqMins').value);
+      const referenceNo = document.getElementById('reqRef').value.trim();
+      const file = document.getElementById('reqFile').files[0];
+      const stEl = document.getElementById('reqStatus');
+
+      const send = async (receiptDataUrl) => {
+        const res = await fetch(`${apiBase}/api/payment-requests`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ minutes, referenceNo, receiptDataUrl })
+        });
+        const d = await res.json();
+        if (res.ok) {
+          stEl.style.color = '#f59e0b';
+          stEl.textContent = `Receipt submitted (${minutes} mins) — waiting for owner approval...`;
+          document.getElementById('reqRef').value = '';
+          document.getElementById('reqFile').value = '';
+        } else {
+          stEl.style.color = '#ef4444';
+          stEl.textContent = d.error || 'Failed to submit receipt';
+        }
+      };
+
+      if (file) {
+        const reader = new FileReader();
+        reader.onload = () => send(reader.result);
+        reader.readAsDataURL(file);
+      } else {
+        send(null);
+      }
+    }
+
+    async function refreshLatestRequest() {
+      if (!apiBase) return;
+      try {
+        const res = await fetch(`${apiBase}/api/payment-requests/latest`);
+        const { latest } = await res.json();
+        const stEl = document.getElementById('reqStatus');
+        if (!latest) return;
+        if (latest.status === 'pending') {
+          stEl.style.color = '#f59e0b';
+          stEl.textContent = `Pending approval: ${latest.minutes} mins (₱${latest.amount})`;
+        } else if (latest.status === 'approved') {
+          stEl.style.color = '#22c55e';
+          stEl.textContent = `Last receipt approved (+${latest.minutes} mins added)!`;
+        } else if (latest.status === 'rejected') {
+          stEl.style.color = '#ef4444';
+          stEl.textContent = `Last receipt (${latest.minutes} mins) was rejected.`;
+        }
+      } catch {}
+    }
+
     refresh();
+    refreshLatestRequest();
     setInterval(refresh, 1000);
+    setInterval(refreshLatestRequest, 3000);
   </script>
 </body>
 </html>
