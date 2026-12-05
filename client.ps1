@@ -1,4 +1,4 @@
-﻿param(
+param(
     [string]$ServerUrl = "http://localhost:3000",
     [switch]$DryRunShutdown
 )

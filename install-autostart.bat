@@ -10,3 +10,4 @@ echo Done! PC Timer will now start automatically every time Windows logs in.
 echo (Optional: Run as Admin to also allow port 3000 in Windows Firewall.)
 netsh advfirewall firewall add rule name="PC Timer Web" dir=in action=allow protocol=TCP localport=3000 >nul 2>&1
 pause
+

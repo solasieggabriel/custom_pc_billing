@@ -7,3 +7,4 @@ if exist "%STARTUP%\PC-Timer.lnk" (
     echo PC Timer Startup shortcut was not found.
 )
 pause
+
