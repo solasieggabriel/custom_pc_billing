@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PC Timer — Owner &amp; Admin Dashboard</title>
+  <style>
+    :root { --bg:#0f172a; --card:#1e293b; --text:#f8fafc; --muted:#94a3b8; --accent:#38bdf8; --green:#22c55e; --red:#ef4444; --amber:#f59e0b; --purple:#a855f7; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    body { margin:0; background:var(--bg); color:var(--text); padding:16px; }
+    .container { max-width:740px; margin:0 auto; }
+    .card { background:var(--card); border-radius:14px; padding:18px; margin-bottom:16px; box-shadow:0 10px 30px rgba(0,0,0,0.3); }
+    h1, h2 { margin:0 0 12px; }
+    h1 { font-size:22px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; }
+    h2 { font-size:16px; color:var(--accent); }
+    .badge { padding:4px 10px; border-radius:999px; font-size:12px; font-weight:700; text-transform:uppercase; }
+    .badge.active { background:rgba(34,197,94,0.15); color:var(--green); }
+    .badge.locked { background:rgba(239,68,68,0.15); color:var(--red); }
+    .badge.owner { background:rgba(168,85,247,0.2); color:#d8b4fe; }
+    .big-time { font-size:40px; font-weight:800; font-variant-numeric:tabular-nums; }
+    .muted { color:var(--muted); font-size:13px; }
+    .breakdown { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:12px 0; }
+    .pill { background:#0f172a; border:1px solid #334155; border-radius:10px; padding:10px 12px; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(120px, 1fr)); gap:8px; margin-top:12px; }
+    button { padding:10px 14px; border:none; border-radius:10px; font-weight:700; cursor:pointer; font-size:14px; }
+    .btn-accent { background:var(--accent); color:#0f172a; }
+    .btn-green { background:var(--green); color:#0f172a; }
+    .btn-red { background:var(--red); color:#fff; }
+    .btn-amber { background:var(--amber); color:#0f172a; }
+    .btn-purple { background:var(--purple); color:#fff; }
+    .btn-ghost { background:#334155; color:#fff; }
+    input { width:100%; padding:10px 12px; border-radius:10px; border:1px solid #334155; background:#0f172a; color:var(--text); font-size:14px; }
+    .row { display:flex; gap:8px; align-items:center; margin-top:10px; }
+    table { width:100%; border-collapse:collapse; font-size:13px; margin-top:10px; }
+    th, td { text-align:left; padding:8px 6px; border-bottom:1px solid #334155; }
+    .code { font-family:ui-monospace, Consolas, monospace; font-weight:700; color:var(--accent); }
+    .used { color:var(--muted); text-decoration:line-through; }
+    .login-box { max-width:360px; margin:80px auto; text-align:center; }
+    .qr-preview { max-width:160px; border-radius:8px; background:#fff; padding:6px; margin-top:10px; }
+  </style>
+</head>
+<body>
+  <div id="loginView" class="card login-box">
+    <h2>Owner / Admin Login</h2>
+    <p class="muted">Enter your Admin PIN</p>
+    <input id="pinInput" type="password" placeholder="Admin PIN" onkeydown="if(event.key==='Enter')login()" />
+    <button class="btn-accent" style="width:100%;margin-top:12px;" onclick="login()">Unlock Dashboard</button>
+    <p id="loginErr" style="color:var(--red);font-size:13px;margin-top:8px;"></p>
+  </div>
+
+  <div id="appView" class="container" style="display:none;">
+    <h1>
+      <span>PC Timer Admin</span>
+      <span id="statusBadge" class="badge locked">LOCKED</span>
+    </h1>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+        <div>
+          <div class="muted">Brother's Total Time Left</div>
+          <div id="totalTime" class="big-time">00:00:00</div>
+          <div id="shutdownInfo" class="muted" style="color:#fca5a5;"></div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn-purple" onclick="apiPost('/api/admin/owner-mode')">Owner Mode (Free)</button>
+          <button class="btn-green" onclick="apiPost('/api/admin/unlock')">Unlock Brother</button>
+          <button class="btn-red" onclick="apiPost('/api/admin/lock')">Lock PC</button>
+        </div>
+      </div>
+
+      <div class="breakdown">
+        <div class="pill">
+          <div class="muted">Today's Free Time (No Rollover)</div>
+          <div id="freeTime" style="font-size:22px;font-weight:800;color:#22c55e;">00:30:00</div>
+        </div>
+        <div class="pill">
+          <div class="muted">Paid Banked Balance (PHP 14/hr)</div>
+          <div id="paidTime" style="font-size:22px;font-weight:800;color:#38bdf8;">00:00:00</div>
+        </div>
+      </div>
+
+      <div class="grid">
+        <button class="btn-accent" onclick="addTime(30)">+30m (₱7)</button>
+        <button class="btn-accent" onclick="addTime(60)">+1 hr (₱14)</button>
+        <button class="btn-accent" onclick="addTime(120)">+2 hrs (₱28)</button>
+        <button class="btn-accent" onclick="addTime(180)">+3 hrs (₱42)</button>
+        <button class="btn-ghost" onclick="addTime(-30)">-30 mins</button>
+      </div>
+      <div class="row">
+        <input id="customMins" type="number" placeholder="Custom paid minutes (e.g. 45 or -15)" />
+        <button class="btn-amber" onclick="addCustomTime()">Apply</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Generate Voucher Codes</h2>
+      <div class="row">
+        <input id="vMins" type="number" value="60" placeholder="Minutes" />
+        <input id="vCount" type="number" value="1" min="1" max="20" placeholder="Qty" style="max-width:90px;" />
+        <button class="btn-accent" onclick="genVoucher()">Generate</button>
+      </div>
+      <table>
+        <thead><tr><th>Code</th><th>Time</th><th>Status</th></tr></thead>
+        <tbody id="voucherBody"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>Payment QR Code</h2>
+      <p class="muted">Upload your GCash / Maya / Bank QR image. It will appear on the lock screen.</p>
+      <input id="qrFile" type="file" accept="image/*" onchange="uploadQr()" />
+      <div id="qrPreviewWrap"></div>
+    </div>
+
+    <div class="card">
+      <h2>Settings &amp; Phone Access</h2>
+      <div id="lanInfo" class="muted" style="margin-bottom:10px;"></div>
+      <div class="row">
+        <input id="newPin" type="password" placeholder="New Admin PIN (optional, min 4 chars)" />
+        <input id="rateInput" type="number" placeholder="PHP / hr" style="max-width:110px;" />
+        <input id="sdMins" type="number" placeholder="Shutdown mins" style="max-width:130px;" />
+      </div>
+      <div class="row">
+        <input id="payNoteInput" placeholder="Payment instructions shown on lock screen" />
+        <button class="btn-accent" onclick="saveSettings()">Save</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Recent Activity</h2>
+      <table>
+        <thead><tr><th>Time</th><th>Event</th></tr></thead>
+        <tbody id="logBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    let adminPin = sessionStorage.getItem('pc_timer_pin') || '';
+
+    function fmt(sec) {
+      sec = Math.max(0, Math.floor(sec || 0));
+      const h = String(Math.floor(sec / 3600)).padStart(2, '0');
+      const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
+      const s = String(sec % 60).padStart(2, '0');
+      return `${h}:${m}:${s}`;
+    }
+
+    async function login() {
+      const pin = document.getElementById('pinInput').value.trim();
+      const res = await fetch('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin })
+      });
+      if (res.ok) {
+        adminPin = pin;
+        sessionStorage.setItem('pc_timer_pin', pin);
+        document.getElementById('loginView').style.display = 'none';
+        document.getElementById('appView').style.display = 'block';
+        loadDashboard();
+      } else {
+        document.getElementById('loginErr').textContent = 'Incorrect PIN';
+      }
+    }
+
+    async function apiPost(url, body = {}) {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-admin-pin': adminPin },
+        body: JSON.stringify(body)
+      });
+      const d = await res.json();
+      if (!res.ok) alert(d.error || 'Action failed');
+      loadDashboard();
+      return d;
+    }
+
+    function addTime(minutes) {
+      apiPost('/api/admin/add-time', { minutes, autoUnlock: true });
+    }
+
+    function addCustomTime() {
+      const mins = Number(document.getElementById('customMins').value);
+      if (!mins) return;
+      document.getElementById('customMins').value = '';
+      addTime(mins);
+    }
+
+    function genVoucher() {
+      const minutes = Number(document.getElementById('vMins').value);
+      const count = Number(document.getElementById('vCount').value) || 1;
+      if (!minutes || minutes <= 0) return;
+      apiPost('/api/admin/vouchers', { minutes, count });
+    }
+
+    function uploadQr() {
+      const file = document.getElementById('qrFile').files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => apiPost('/api/admin/qr', { dataUrl: reader.result });
+      reader.readAsDataURL(file);
+    }
+
+    function saveSettings() {
+      const newPin = document.getElementById('newPin').value.trim();
+      const shutdownMinutes = Number(document.getElementById('sdMins').value);
+      const ratePerHour = Number(document.getElementById('rateInput').value);
+      const paymentNote = document.getElementById('payNoteInput').value;
+      apiPost('/api/admin/settings', {
+        adminPin: newPin || undefined,
+        shutdownMinutes: shutdownMinutes || undefined,
+        ratePerHour: Number.isFinite(ratePerHour) && ratePerHour > 0 ? ratePerHour : undefined,
+        paymentNote
+      }).then(() => {
+        if (newPin && newPin.length >= 4) {
+          adminPin = newPin;
+          sessionStorage.setItem('pc_timer_pin', newPin);
+          document.getElementById('newPin').value = '';
+        }
+        alert('Settings saved!');
+      });
+    }
+
+    let initializedInputs = false;
+    async function loadDashboard() {
+      if (!adminPin) return;
+      const res = await fetch('/api/admin/dashboard', { headers: { 'x-admin-pin': adminPin } });
+      if (res.status === 401) {
+        sessionStorage.removeItem('pc_timer_pin');
+        location.reload();
+        return;
+      }
+      const d = await res.json();
+      const st = d.status;
+      document.getElementById('totalTime').textContent = fmt(st.totalAvailableSeconds);
+      document.getElementById('freeTime').textContent = fmt(st.dailyFreeSeconds);
+      document.getElementById('paidTime').textContent = fmt(st.balanceSeconds);
+
+      const badge = document.getElementById('statusBadge');
+      if (st.status === 'owner') {
+        badge.textContent = 'OWNER MODE (FREE)';
+        badge.className = 'badge owner';
+      } else if (st.status === 'active') {
+        badge.textContent = 'BROTHER ACTIVE';
+        badge.className = 'badge active';
+      } else {
+        badge.textContent = 'LOCKED';
+        badge.className = 'badge locked';
+      }
+
+      const sdEl = document.getElementById('shutdownInfo');
+      sdEl.textContent = st.shutdownRemainingSeconds !== null
+        ? `Auto-shutdown in ${fmt(st.shutdownRemainingSeconds)}`
+        : `Total used by brother: ${fmt(st.totalUsedSeconds)}`;
+
+      if (!initializedInputs) {
+        document.getElementById('sdMins').value = st.shutdownMinutes;
+        document.getElementById('rateInput').value = st.settings.ratePerHour ?? 14;
+        document.getElementById('payNoteInput').value = st.settings.paymentNote || '';
+        initializedInputs = true;
+      }
+
+      const lan = (d.lanIps || []).map(ip => `http://${ip}:${d.port}/admin`).join(' , ');
+      document.getElementById('lanInfo').textContent = lan ? `Open on your phone (same Wi-Fi): ${lan}` : '';
+
+      document.getElementById('qrPreviewWrap').innerHTML = st.hasQr
+        ? `<img class="qr-preview" src="/api/qr?t=${Date.now()}" alt="QR" />`
+        : '';
+
+      document.getElementById('voucherBody').innerHTML = d.vouchers.map(v => `
+        <tr>
+          <td class="code ${v.usedAt ? 'used' : ''}">${v.code}</td>
+          <td>${v.minutes} mins</td>
+          <td>${v.usedAt ? 'Used' : 'Available'}</td>
+        </tr>
+      `).join('') || '<tr><td colspan="3" class="muted">No vouchers yet</td></tr>';
+
+      document.getElementById('logBody').innerHTML = d.logs.slice(0, 20).map(l => `
+        <tr>
+          <td class="muted">${new Date(l.time).toLocaleTimeString()}</td>
+          <td>${l.message}</td>
+        </tr>
+      `).join('');
+    }
+
+    if (adminPin) {
+      document.getElementById('loginView').style.display = 'none';
+      document.getElementById('appView').style.display = 'block';
+      loadDashboard();
+    }
+    setInterval(loadDashboard, 2000);
+  </script>
+</body>
+</html>

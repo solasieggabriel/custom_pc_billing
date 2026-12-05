@@ -1,0 +1,10 @@
+{
+  "name": "pc-timer",
+  "version": "1.0.0",
+  "description": "Personal computer shop timer, voucher system, and lock screen",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  }
+}
+

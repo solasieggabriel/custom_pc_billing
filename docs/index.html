@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PC Timer — Account Status</title>
+  <style>
+    :root { --bg:#0f172a; --card:#1e293b; --text:#f8fafc; --muted:#94a3b8; --accent:#38bdf8; --green:#22c55e; --red:#ef4444; --amber:#f59e0b; --purple:#a855f7; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    body { margin:0; background:var(--bg); color:var(--text); min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px; }
+    .card { background:var(--card); width:100%; max-width:460px; border-radius:16px; padding:24px; box-shadow:0 20px 50px rgba(0,0,0,0.4); text-align:center; }
+    .badge { display:inline-block; padding:4px 12px; border-radius:999px; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:0.5px; }
+    .badge.active { background:rgba(34,197,94,0.15); color:var(--green); }
+    .badge.locked { background:rgba(239,68,68,0.15); color:var(--red); }
+    .badge.owner { background:rgba(168,85,247,0.2); color:#d8b4fe; }
+    .timer { font-size:48px; font-weight:800; margin:14px 0 4px; font-variant-numeric:tabular-nums; }
+    .sub { color:var(--muted); font-size:13px; margin-bottom:14px; }
+    .breakdown { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:12px 0 16px; }
+    .pill { background:#0f172a; border:1px solid #334155; border-radius:12px; padding:10px; }
+    .pill-label { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:0.4px; }
+    .pill-val { font-size:20px; font-weight:800; margin-top:4px; font-variant-numeric:tabular-nums; }
+    .rate-box { background:rgba(56,189,248,0.1); border:1px solid rgba(56,189,248,0.25); color:#bae6fd; border-radius:10px; padding:8px 12px; font-size:13px; margin-bottom:14px; }
+    .qr-box { background:#fff; padding:12px; border-radius:12px; display:inline-block; margin:8px 0; }
+    .qr-box img { max-width:190px; max-height:190px; display:block; }
+    .row { display:flex; gap:8px; margin-top:12px; }
+    input { flex:1; padding:10px 12px; border-radius:10px; border:1px solid #334155; background:#0f172a; color:var(--text); font-size:14px; }
+    button { padding:10px 14px; border:none; border-radius:10px; font-weight:700; cursor:pointer; font-size:14px; }
+    .btn-primary { background:var(--accent); color:#0f172a; }
+    .btn-amber { background:var(--amber); color:#0f172a; width:100%; margin-top:12px; }
+    .btn-green { background:var(--green); color:#0f172a; width:100%; margin-top:12px; }
+    .msg { margin-top:10px; font-size:14px; min-height:20px; }
+    .shutdown { margin-top:10px; padding:10px; border-radius:10px; background:rgba(239,68,68,0.15); color:#fca5a5; font-size:13px; display:none; }
+    .server-bar { margin-bottom:14px; padding:10px; background:#0f172a; border-radius:10px; border:1px solid #334155; text-align:left; }
+    .footer { margin-top:18px; font-size:12px; color:var(--muted); }
+    .footer a { color:var(--accent); text-decoration:none; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div id="serverBar" class="server-bar">
+      <div style="font-size:11px;color:#94a3b8;margin-bottom:4px;">PC Server URL (e.g. http://192.168.18.13:3000 or your tunnel URL)</div>
+      <div class="row" style="margin-top:0;">
+        <input id="serverUrlInput" placeholder="http://192.168.18.13:3000" />
+        <button class="btn-primary" onclick="saveServerUrl()">Connect</button>
+      </div>
+    </div>
+
+    <span id="statusBadge" class="badge locked">LOCKED</span>
+    <div id="timer" class="timer">00:00:00</div>
+    <div id="subText" class="sub">Total Time Left on Brother's Account</div>
+
+    <div class="breakdown">
+      <div class="pill">
+        <div class="pill-label">Today's Free Time</div>
+        <div id="freeTime" class="pill-val" style="color:#22c55e;">00:30:00</div>
+        <div style="font-size:10px;color:#64748b;">Expires daily • Used first</div>
+      </div>
+      <div class="pill">
+        <div class="pill-label">Paid Banked Time</div>
+        <div id="paidTime" class="pill-val" style="color:#38bdf8;">00:00:00</div>
+        <div style="font-size:10px;color:#64748b;">Never expires</div>
+      </div>
+    </div>
+
+    <div id="rateBox" class="rate-box">
+      Rate: <strong>Free 30 mins/day</strong> • <strong>PHP 14 / hour</strong> after free time
+    </div>
+
+    <div id="shutdownBox" class="shutdown"></div>
+
+    <div id="qrWrap" style="display:none;">
+      <div class="qr-box"><img id="qrImg" src="" alt="Payment QR" /></div>
+      <div id="payNote" class="sub" style="margin-bottom:8px;"></div>
+    </div>
+
+    <div class="row">
+      <input id="codeInput" placeholder="Enter Voucher (PC-XXXX-XXXX)" style="text-transform:uppercase;" />
+      <button class="btn-primary" onclick="redeem()">Redeem</button>
+    </div>
+    <div id="msg" class="msg"></div>
+
+    <button id="pauseBtn" class="btn-amber" style="display:none;" onclick="pauseSession()">Pause &amp; Lock (Save Remaining Time)</button>
+    <button id="resumeBtn" class="btn-green" style="display:none;" onclick="resumeSession()">Start / Resume Session</button>
+
+    <div class="footer">
+      <a href="admin.html">Owner / Admin Dashboard →</a>
+    </div>
+  </div>
+
+  <script>
+    let apiBase = localStorage.getItem('pc_timer_api_base') || 'http://192.168.18.13:3000';
+    document.getElementById('serverUrlInput').value = apiBase;
+
+    function saveServerUrl() {
+      apiBase = document.getElementById('serverUrlInput').value.trim().replace(/\/+$/, '');
+      localStorage.setItem('pc_timer_api_base', apiBase);
+      refresh();
+    }
+
+    function fmt(sec) {
+      sec = Math.max(0, Math.floor(sec || 0));
+      const h = String(Math.floor(sec / 3600)).padStart(2, '0');
+      const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
+      const s = String(sec % 60).padStart(2, '0');
+      return `${h}:${m}:${s}`;
+    }
+
+    async function refresh() {
+      if (!apiBase) return;
+      try {
+        const res = await fetch(`${apiBase}/api/status`);
+        const d = await res.json();
+        document.getElementById('timer').textContent = fmt(d.totalAvailableSeconds);
+        document.getElementById('freeTime').textContent = fmt(d.dailyFreeSeconds);
+        document.getElementById('paidTime').textContent = fmt(d.balanceSeconds);
+
+        const rate = d.settings.ratePerHour ?? 14;
+        const cur = d.settings.currency || 'PHP';
+        const freeM = d.settings.dailyFreeMinutes ?? 30;
+        document.getElementById('rateBox').innerHTML =
+          `Rate: <strong>Free ${freeM} mins/day</strong> • <strong>${cur} ${rate} / hour</strong> after free time`;
+
+        const badge = document.getElementById('statusBadge');
+        if (d.status === 'owner') {
+          badge.textContent = 'OWNER MODE (FREE)';
+          badge.className = 'badge owner';
+        } else if (d.status === 'active') {
+          badge.textContent = 'BROTHER ACTIVE';
+          badge.className = 'badge active';
+        } else {
+          badge.textContent = 'LOCKED';
+          badge.className = 'badge locked';
+        }
+
+        document.getElementById('pauseBtn').style.display = d.status === 'active' ? 'block' : 'none';
+        document.getElementById('resumeBtn').style.display = (d.status === 'locked' && d.totalAvailableSeconds > 0) ? 'block' : 'none';
+
+        const qrWrap = document.getElementById('qrWrap');
+        if (d.hasQr) {
+          qrWrap.style.display = 'block';
+          document.getElementById('qrImg').src = `${apiBase}/api/qr`;
+          document.getElementById('payNote').textContent = d.settings.paymentNote || '';
+        } else {
+          qrWrap.style.display = 'none';
+        }
+
+        const sd = document.getElementById('shutdownBox');
+        if (d.shutdownRemainingSeconds !== null) {
+          sd.style.display = 'block';
+          sd.textContent = `No time remaining. PC will shut down in ${fmt(d.shutdownRemainingSeconds)}.`;
+        } else {
+          sd.style.display = 'none';
+        }
+      } catch {}
+    }
+
+    async function redeem() {
+      const code = document.getElementById('codeInput').value.trim();
+      const msg = document.getElementById('msg');
+      if (!code) return;
+      const res = await fetch(`${apiBase}/api/redeem`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code })
+      });
+      const d = await res.json();
+      if (res.ok) {
+        msg.style.color = '#22c55e';
+        msg.textContent = `Added +${d.minutes} minutes to your account!`;
+        document.getElementById('codeInput').value = '';
+        refresh();
+      } else {
+        msg.style.color = '#ef4444';
+        msg.textContent = d.error || 'Failed to redeem';
+      }
+    }
+
+    async function pauseSession() {
+      await fetch(`${apiBase}/api/session/pause`, { method: 'POST' });
+      refresh();
+    }
+
+    async function resumeSession() {
+      await fetch(`${apiBase}/api/session/resume`, { method: 'POST' });
+      refresh();
+    }
+
+    refresh();
+    setInterval(refresh, 1000);
+  </script>
+</body>
+</html>
